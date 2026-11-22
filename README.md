@@ -4,11 +4,11 @@
 
 # NovaBank AI — Asistente Corporativo de Conocimiento
 
-**Un agente RAG con memoria conversacional, construido sobre Oracle Autonomous Database 26ai (AI Vector Search) y Google Gemini, desplegado 100% en Oracle Cloud Infrastructure.**
+**Un agente RAG con memoria conversacional, construido con NestJS, Next.js, PostgreSQL (`pgvector`), Ollama para embeddings locales y Google Gemini para generación.**
 
-[🔗 Demo en vivo](https://novabankaiassistant.duckdns.org) · [📂 Repositorio](https://github.com/BrayanCLR/novabank-ai-assistant)
+[📂 Repositorio](https://github.com/BrayanCLR/novabank-ai-assistant)
 
-![Next.js](https://img.shields.io/badge/Next.js-16-black) ![NestJS](https://img.shields.io/badge/NestJS-11-E0234E) ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6) ![Oracle](https://img.shields.io/badge/Oracle-26ai-F80000) ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED) ![Gemini](https://img.shields.io/badge/Google-Gemini-4285F4)
+![Next.js](https://img.shields.io/badge/Next.js-16-black) ![NestJS](https://img.shields.io/badge/NestJS-12-E0234E) ![TypeScript](https://img.shields.io/badge/TypeScript-5%20%2F%206-3178C6) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgvector-336791) ![Ollama](https://img.shields.io/badge/Ollama-nomic--embed--text-black) ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED) ![Gemini](https://img.shields.io/badge/Google-Gemini-4285F4)
 
 </div>
 
@@ -18,44 +18,46 @@
 
 NovaBank es una fintech ficticia. NovaBank AI es su asistente de inteligencia corporativa: un agente conversacional que responde preguntas de los colaboradores basándose **exclusivamente** en la documentación interna real de la empresa — políticas de AML, guías de KYC, límites transaccionales, prevención de fraude — nunca en conocimiento externo ni inventado.
 
-No es un wrapper de un LLM con un prompt largo. Es un pipeline de **RAG (Retrieval-Augmented Generation)** real: los documentos se fragmentan, se convierten en vectores semánticos, se almacenan en una base de datos vectorial en la nube, y cada pregunta se responde recuperando solo los fragmentos genuinamente relevantes — con la fuente exacta citada en cada respuesta.
+No es un wrapper de un LLM con un prompt largo. Es un pipeline de **RAG (Retrieval-Augmented Generation)** real: los documentos se fragmentan, se convierten en vectores semánticos locales de 768 dimensiones con **Ollama**, se almacenan en **PostgreSQL con `pgvector`**, y cada pregunta se responde recuperando solo los fragmentos genuinamente relevantes mediante distancia coseno (`<=>`) — con la fuente exacta citada en cada respuesta.
 
 ## Características principales
 
-- 🔍 **Búsqueda semántica real** — embeddings de Gemini (`gemini-embedding-001`) + Oracle AI Vector Search, no coincidencia de palabras clave.
-- 📄 **9 formatos de documento** — PDF, DOCX, XLSX, PPTX, CSV, JSON, TXT, HTML, Markdown, todos a través de un único parser unificado.
-- 💬 **Memoria conversacional** — las preguntas de seguimiento heredan el contexto de la conversación, persistida en base de datos.
-- 📌 **Respuestas siempre citadas** — cada respuesta indica el documento exacto de origen; si la información no existe en la base de conocimiento, lo dice explícitamente en vez de inventar.
-- 🗂️ **Gestión de documentos en caliente** — subir, listar, descargar y eliminar documentos sin reiniciar el servidor, con reindexación automática.
+- 🔍 **Búsqueda semántica real** — embeddings locales con Ollama (`nomic-embed-text`, 768 dimensiones) + PostgreSQL `pgvector` con índice HNSW, sin coincidencia rígida de palabras clave.
+- 📄 **9 formatos de documento** — PDF, DOCX, XLSX, PPTX, CSV, JSON, TXT, HTML y Markdown en un flujo unificado (`officeparser` + lectura directa de texto plano).
+- 💬 **Memoria conversacional** — las preguntas de seguimiento heredan el historial reciente de la sesión, persistido en PostgreSQL (`chat_sessions`).
+- 📌 **Respuestas siempre citadas** — cada respuesta indica el documento exacto de origen; si la información no existe en la base documental, el agente lo indica explícitamente en vez de alucinar.
+- 🗂️ **Gestión de documentos en caliente** — subir, listar, descargar y eliminar documentos almacenados localmente (`knowledge_base/`) sin reiniciar el servidor, con reindexación automática en transacción.
 - 🌐 **Landing page multi-idioma** — español, inglés y portugués, con tema claro/oscuro.
-- 📱 **Diseño 100% responsivo** — interfaz adaptada para dispositivos móviles, tablets y escritorio, con una experiencia consistente en todos los tamaños de pantalla.
-- ☁️ **Infraestructura 100% en OCI** — Compute Instance, Autonomous Database con AI Vector Search, y Object Storage, sin depender de ningún otro proveedor de nube.
+- 📱 **Diseño 100% responsivo** — interfaz adaptada para dispositivos móviles, tablets y escritorio.
+- 🐳 **Arquitectura self-hosted lista para Homelab** — contenedores multi-etapa con Node 22 LTS y `pnpm`, conectados por red compartida Docker (`proxy`) a PostgreSQL, Ollama y Reverse Proxy Nginx.
 
 ## Arquitectura
 
 ```mermaid
 graph TB
     Browser["🌐 Navegador"]
+    Nginx["Nginx Central (Reverse Proxy)<br/>:80 / :443"]
 
-    subgraph OCI["OCI Compute Instance (Oracle Linux 9)"]
-        Nginx["Nginx<br/>:80 / :443 · Let's Encrypt"]
-        Frontend["Next.js 16<br/>Landing + Dashboard"]
-        Backend["NestJS 11<br/>API + lógica RAG"]
+    subgraph Stack["Contenedores NovaBank (red proxy)"]
+        Frontend["Next.js 16 (standalone)<br/>Landing + Dashboard"]
+        Backend["NestJS 12<br/>API + Lógica RAG"]
     end
 
-    subgraph Managed["Servicios administrados de OCI"]
-        ADB[("Oracle Autonomous Database 26ai<br/>AI Vector Search")]
-        ObjStorage["OCI Object Storage<br/>Documentos originales"]
+    subgraph Homelab["Servicios del Homelab / Local"]
+        PG[("PostgreSQL + pgvector<br/>knowledge_vectors · chat_sessions")]
+        Ollama["Ollama<br/>nomic-embed-text (768d)"]
+        FS[("Disco local<br/>knowledge_base/")]
     end
 
-    Gemini["Google Gemini API<br/>Embeddings + Generación"]
+    Gemini["Google Gemini API<br/>gemini-2.5-flash (v1beta)"]
 
-    Browser -->|HTTPS| Nginx
+    Browser -->|"HTTP / HTTPS"| Nginx
     Nginx -->|"/"| Frontend
     Nginx -->|"/agent, /knowledge"| Backend
-    Backend -->|"wallet + mTLS"| ADB
-    Backend -->|"Instance Principal<br/>(sin API keys)"| ObjStorage
-    Backend -->|"embeddings + generación"| Gemini
+    Backend -->|"pg.Pool (SQL + <=>)"| PG
+    Backend -->|"POST /api/embeddings"| Ollama
+    Backend -->|"node:fs/promises"| FS
+    Backend -->|"systemInstruction + chat"| Gemini
 ```
 
 ### Flujo de una consulta (RAG)
@@ -63,19 +65,21 @@ graph TB
 ```mermaid
 sequenceDiagram
     participant U as Usuario
-    participant F as Frontend
+    participant F as Frontend (Next.js)
     participant B as Backend (NestJS)
-    participant V as Oracle AI Vector Search
-    participant G as Gemini API
+    participant O as Ollama (nomic-embed-text)
+    participant P as PostgreSQL + pgvector
+    participant G as Gemini API (v1beta)
 
     U->>F: Escribe una pregunta
     F->>B: POST /agent/ask
-    B->>G: Embed pregunta (task type RETRIEVAL_QUERY)
-    G-->>B: Vector de 768 dimensiones
-    B->>V: ORDER BY VECTOR_DISTANCE(embedding, :query, COSINE)
-    V-->>B: Top-6 fragmentos más relevantes
-    B->>G: Prompt + contexto recuperado + historial de la conversación
-    G-->>B: Respuesta generada, citando la fuente
+    B->>O: Embed pregunta (nomic-embed-text)
+    O-->>B: Vector de 768 dimensiones
+    B->>P: ORDER BY embedding <=> $1 LIMIT 6
+    P-->>B: Top-6 fragmentos + historial reciente
+    B->>G: systemInstruction (prompt + contexto) + historial + pregunta
+    G-->>B: Respuesta generada citando la fuente
+    B->>P: Guarda turno (user / agent) en chat_sessions
     B-->>F: JSON con la respuesta
     F-->>U: Se muestra en el chat
 ```
@@ -84,100 +88,136 @@ sequenceDiagram
 
 | Capa | Tecnología |
 |---|---|
-| Frontend | Next.js 16 (React 19), Tailwind CSS v4, lucide-react |
-| Backend | NestJS 11, TypeScript |
-| IA generativa | Google Gemini 2.5 Flash (`@google/genai`, SDK unificado) |
-| Embeddings | `gemini-embedding-001`, truncado a 768 dimensiones, task types asimétricos (`RETRIEVAL_DOCUMENT` / `RETRIEVAL_QUERY`) |
-| Base de datos vectorial | Oracle Autonomous Database 26ai — AI Vector Search (`VECTOR(768, FLOAT32)`, `VECTOR_DISTANCE`) |
-| Almacenamiento de archivos | OCI Object Storage, autenticación por Instance Principal |
-| Procesamiento de documentos | `officeparser` (parser unificado para 9 formatos) |
-| Infraestructura | OCI Compute Instance (Oracle Linux 9), Docker Compose, Nginx, Let's Encrypt |
-| DNS | DuckDNS |
+| Frontend | Next.js 16 (React 19, `output: 'standalone'`), Tailwind CSS v4, `lucide-react` |
+| Backend | NestJS 12, TypeScript 6, driver nativo `pg` (`pg.Pool`, sin ORM) |
+| IA generativa | Google Gemini 2.5 Flash (`@google/genai` v3, `apiVersion: 'v1beta'`) |
+| Embeddings | Ollama (`nomic-embed-text`), 768 dimensiones, 100% local y offline |
+| Base de datos vectorial | PostgreSQL + `pgvector` (`vector(768)`, distancia coseno `<=>`, índice HNSW) |
+| Almacenamiento de archivos | Sistema de archivos local (`node:fs/promises`) en `knowledge_base/` |
+| Procesamiento de documentos | `officeparser` v8 (PDF, DOCX, XLSX, PPTX, CSV, HTML, MD) + lectura directa (TXT, JSON) |
+| Runtime y empaquetado | Node.js 22 LTS (`node:22-alpine`), `pnpm` con Corepack y Docker multi-stage builds |
+| Infraestructura | Docker Compose + red externa `proxy` + Nginx como Reverse Proxy |
 
 ## Estructura del proyecto
 
-```
+```text
 novabank-ai-assistant/
-├── backend-agent/               # API NestJS
+├── backend-agent/                   # API NestJS 12
+│   ├── Dockerfile                   # Build multi-etapa Node 22 + pnpm
 │   └── src/agent/
-│       ├── domain/              # Interfaces y tipos, sin dependencias externas
-│       ├── application/         # Casos de uso (AgentService, DTOs)
-│       ├── infrastructure/      # Gemini, Oracle, Object Storage, parsers, chat
-│       └── controller/          # Endpoints HTTP
-├── frontend-chat/               # Next.js
+│       ├── domain/                  # Interfaces y tipos base
+│       ├── application/             # Casos de uso (AgentService, DTOs)
+│       ├── infrastructure/          # Gemini, Ollama, Postgres, FS local, parsers, chat
+│       └── controller/              # Endpoints HTTP (/agent, /knowledge)
+├── frontend-chat/                   # Next.js 16
+│   ├── Dockerfile                   # Build multi-etapa standalone Node 22 + pnpm
 │   └── app/
-│       ├── page.tsx              # Landing page (ES/EN/PT, tema claro/oscuro)
-│       ├── chat/page.tsx         # Dashboard: chat, documentos, estado del sistema
-│       ├── components/           # Componentes UI: Chat, Knowledge y Status
-│       └── lib/
-├── knowledge_base/                 # Documentos de muestra para desarrollo local
-├── docker-compose.yml              # Entorno local (Oracle 23ai Free en contenedor)
-├── docker-compose.prod.yml         # Producción (Autonomous DB administrado, sin contenedor de BD)
-├── init.sql / init-production.sql  # Esquema: knowledge_vectors, chat_sessions
-├── nginx/conf.d/                   # Reverse proxy + SSL
-└── scripts/                        # Migración de esquema, renovación de certificado
+│       ├── page.tsx                 # Landing page (ES/EN/PT, tema claro/oscuro)
+│       ├── chat/page.tsx            # Dashboard: chat, documentos y monitoreo RAG
+│       ├── components/              # ChatSection, KnowledgeSection, StatusSection
+│       └── lib/                     # Config, contenido i18n, manejo de sesión
+├── knowledge_base/                  # Documentos base montados en el contenedor
+├── docker-compose.yml               # Desarrollo (expone puertos 3000 y 3001)
+├── docker-compose.prod.yml          # Producción en homelab (detrás de Nginx central)
+├── init.sql                         # DDL PostgreSQL + extensión vector + índice HNSW
+├── nginx/conf.d/                    # Plantilla de referencia para Nginx Reverse Proxy
+└── scripts/                         # Utilidades operativas
 ```
 
 ## Decisiones de arquitectura (y por qué)
 
-- **Oracle Autonomous Database sobre PostgreSQL+pgvector**: el Always Free tier de OCI incluye Autonomous Database con AI Vector Search sin costo permanente; la alternativa de Postgres administrado en OCI es de pago desde el primer día. Además, usar la base de datos nativa de OCI demuestra mejor el uso de servicios propios de la nube que un motor genérico disponible en cualquier proveedor.
-- **Sin índice vectorial**: a la escala actual (decenas de fragmentos), `VECTOR_DISTANCE` sin índice ya es instantáneo. Crear un índice HNSW/IVF en la capa Free puede consumir mucho más disco del esperado — un riesgo real evitado deliberadamente hasta que la escala lo justifique.
-- **Instance Principal en vez de API keys**: el Compute Instance se autentica ante Object Storage usando su propia identidad de IAM (Dynamic Group + Policy). Ninguna credencial de larga duración vive en el código ni en variables de entorno.
-- **`officeparser` como parser unificado**: en vez de una librería distinta por formato (que fue el plan inicial), un único parser cubre PDF, DOCX, XLSX, PPTX, CSV, HTML y Markdown; TXT y JSON se leen directamente. Menos superficie de dependencias, menos riesgo de romperse por cambios de API entre versiones.
-- **Contexto RAG fresco, historial "limpio"**: en cada turno, solo la pregunta actual se envuelve con el contexto documental recuperado; el historial de turnos anteriores se pasa sin ese contexto repetido, evitando que el prompt crezca sin control turno tras turno.
-- **`docker-compose.yml` vs `docker-compose.prod.yml`**: el primero levanta Oracle 23ai Free en un contenedor para desarrollo local sin tocar datos reales; el segundo se conecta al Autonomous Database administrado — Docker en producción solo orquesta Next.js, NestJS y Nginx, nunca la base de datos.
+- **PostgreSQL + `pgvector` con `pg.Pool` directo (sin ORM)**: tras migrar desde Oracle Cloud, usar `pg` puro da control exacto sobre el pool de conexiones, transacciones explícitas (`BEGIN` / `COMMIT` / `ROLLBACK`), parámetros posicionales (`$1, $2`) y consultas vectoriales con `<=>` e índice HNSW sin magia oculta de ORMs.
+- **Separar Embeddings (Ollama) de Generación (Gemini)**: vectorizar documentos y preguntas con `nomic-embed-text` en local es gratuito, privado y siempre mantiene 768 dimensiones exactas, reservando la API de Gemini únicamente para redactar la respuesta final con el contexto recuperado.
+- **Almacenamiento local manteniendo el mismo contrato**: `LocalStorageService` reemplazó a OCI Object Storage conservando la misma interfaz pública (`list`, `upload`, `download`, `delete`), evitando cambios invasivos en `KnowledgeService` y `DocumentsController`.
+- **Rutas relativas en producción (`NEXT_PUBLIC_API_URL=""`)**: detrás de un Reverse Proxy que enruta `/` al frontend y `/agent/`, `/knowledge/` al backend, usar URLs relativas permite servir la app desde múltiples dominios (público o `.local`) sin errores de CORS ni recompilar por cada dominio.
+- **Contexto RAG fresco e historial limpio**: en cada turno, solo la pregunta actual se envuelve con los 6 fragmentos más relevantes; el historial en `chat_sessions` guarda únicamente el diálogo limpio para evitar que el prompt crezca sin control.
+- **Nginx centralizado fuera del Compose de producción**: `docker-compose.prod.yml` conecta únicamente `novabank_backend` y `novabank_frontend` a la red compartida `proxy`, evitando colisiones de puertos `:80/:443` con el Reverse Proxy central del servidor.
 
 ## Desafíos técnicos resueltos
 
-Una muestra de problemas reales encontrados durante el desarrollo — documentados porque el proceso de depuración es tan parte del proyecto como el resultado final:
+- **Formato de vectores y tipos en `pg` + `pgvector`**: `pgvector` espera los vectores como texto con corchetes (`JSON.stringify(embedding)`), y PostgreSQL devuelve `COUNT(*)` (`BIGINT`) como `string`, requiriendo conversión explícita a `Number`.
+- **Breaking change de `@google/genai` v3 con `systemInstruction`**: en `@google/genai@3.0.0`, el cliente usa por defecto la versión `v1` de la API (que rechaza `systemInstruction` en `chats.create` con `400 INVALID_ARGUMENT`), solucionado especificando `apiVersion: 'v1beta'` al instanciar `GoogleGenAI`.
+- **Contexto seguro en navegador (`crypto.randomUUID()`)**: los navegadores deshabilitan `crypto.randomUUID()` cuando se accede por `http://` fuera de `localhost`; se añadió un fallback en `session.ts` para funcionar tanto en LAN HTTP como en HTTPS.
+- **Interpolación de variables en Docker Compose vs `env_file:`**: Compose resuelve `${VAR}` desde el `.env` en la raíz del proyecto al parsear el YAML antes de arrancar los contenedores; además `NEXT_PUBLIC_*` en Next.js debe llegar como `ARG` de `build` para quedar en el bundle del navegador.
+- **Comunicación interna en Docker vs *Hairpin NAT***: llamar a Ollama por su dominio público desde dentro del servidor provocaba timeouts; usar el DNS interno (`http://ollama:11434`) y ajustar `EMBEDDING_TIMEOUT_MS` a `90000` ms estabilizó la indexación inicial.
 
-- **`oracledb` devolvía filas como arrays posicionales, no objetos** — sin `oracledb.outFormat = oracledb.OUT_FORMAT_OBJECT`, cada `row.NOMBRE_COLUMNA` devolvía `undefined` silenciosamente, sin ningún error.
-- **Columnas CLOB llegaban como objetos `Lob` sin convertir** — el contexto recuperado se interpolaba como literalmente `"[object Object]"` en el prompt hasta agregar `oracledb.fetchAsString = [oracledb.CLOB]`.
-- **`NEXT_PUBLIC_API_URL` de Next.js se "hornea" en tiempo de build, no de runtime** — cambiar la variable de entorno y reiniciar el contenedor no bastaba; había que pasarla como build `ARG` de Docker y reconstruir la imagen.
-- **Nginx no relee su configuración al montar un volumen actualizado** — `docker compose up -d` no reinicia un contenedor cuyo *contenido* de archivo montado cambió si su definición de servicio no cambió; requiere `restart` explícito.
+## Puesta en marcha
 
-## Puesta en marcha local
+### Requisitos previos
+
+- **Node.js 22 LTS** y **`pnpm`** (`corepack enable pnpm`)
+- **Docker** y **Docker Compose**
+- **PostgreSQL** con extensión **`pgvector`** habilitada (ejecutar `init.sql` en la base de datos destino)
+- **Ollama** corriendo con el modelo de embeddings: `ollama pull nomic-embed-text`
+- Una API Key de **Google AI Studio (Gemini)**
+
+### Con Docker Compose (desarrollo o homelab)
+
+1. Clona el repositorio y crea un archivo `.env` en la raíz (junto al `docker-compose.yml`):
 
 ```bash
 git clone https://github.com/BrayanCLR/novabank-ai-assistant.git
 cd novabank-ai-assistant
+```
 
-# Backend
+2. Asegúrate de tener una red Docker compartida llamada `proxy` (o créala en desarrollo):
+
+```bash
+docker network create proxy
+```
+
+3. Levanta backend y frontend:
+
+```bash
+# Desarrollo (expone localhost:3000 backend y localhost:3001 frontend)
+docker compose up -d --build
+
+# Producción detrás de Nginx central del homelab
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+### En modo desarrollo directo (sin contenedores para la app)
+
+```bash
+# Backend (NestJS)
 cd backend-agent
-cp .env.production.example .env   # completa con tus credenciales
-npm install
+corepack enable pnpm
+pnpm install
+pnpm run start:dev
 
-# Base de datos local (Oracle 23ai Free en Docker)
-cd ..
-docker compose up -d
-npm run start:dev --prefix backend-agent
-
-# Frontend
-npm install --prefix frontend-chat
-npm run dev --prefix frontend-chat
+# Frontend (Next.js, en otra terminal)
+cd frontend-chat
+pnpm install
+pnpm run dev
 ```
 
 ## Variables de entorno
 
-| Variable | Descripción |
-|---|---|
-| `GEMINI_API_KEY` | API key de Google AI Studio |
-| `GEMINI_MODEL` | Modelo de generación (`gemini-2.5-flash`) |
-| `EMBEDDING_MODEL` | Modelo de embeddings (`gemini-embedding-001`) |
-| `ORACLE_USER` / `ORACLE_PASSWORD` | Credenciales de Oracle Database |
-| `ORACLE_CONNECT_STRING` | Alias de conexión (local: `host:puerto/servicio`; producción: alias del wallet, ej. `novabank_medium`) |
-| `ORACLE_WALLET_LOCATION` / `ORACLE_WALLET_PASSWORD` | Solo en producción, para la conexión mTLS al Autonomous Database |
-| `OCI_BUCKET_NAME` | Bucket de Object Storage (solo producción) |
-| `NEXT_PUBLIC_API_URL` | URL pública del backend, consumida por el frontend |
+| Variable | Descripción | Valor por defecto |
+|---|---|---|
+| `POSTGRES_HOST` | Host del servidor PostgreSQL | `postgres` |
+| `POSTGRES_PORT` | Puerto de PostgreSQL | `5432` |
+| `POSTGRES_DB` | Nombre de la base de datos | `novabank` |
+| `POSTGRES_USER` | Usuario de PostgreSQL | `dev_admin` |
+| `POSTGRES_PASSWORD` | Contraseña de PostgreSQL (requerida) | — |
+| `OLLAMA_BASE_URL` | URL interna del servidor Ollama | `http://ollama:11434` |
+| `EMBEDDING_MODEL` | Modelo de embeddings en Ollama (768 dims) | `nomic-embed-text` |
+| `EMBEDDING_DIMENSIONS` | Dimensión esperada de vectores | `768` |
+| `EMBEDDING_TIMEOUT_MS` | Timeout para generación de embeddings (ms) | `90000` |
+| `GEMINI_API_KEY` | API Key de Google AI Studio (requerida) | — |
+| `GEMINI_MODEL` | Modelo de generación de texto | `gemini-2.5-flash` |
+| `LOCAL_STORAGE_PATH` | Ruta interna de almacenamiento de documentos | `/knowledge_base` |
+| `PORT` | Puerto HTTP del backend NestJS | `3000` |
+| `NEXT_PUBLIC_API_URL` | URL base del backend para el navegador (vacía `""` detrás de Nginx en el mismo dominio) | `http://localhost:3000` (local) / `""` (prod) |
 
 ## Referencia de la API
 
 | Método | Ruta | Descripción |
 |---|---|---|
 | `POST` | `/agent/ask` | Envía una pregunta al agente (`{ mensaje, sessionId }`) |
-| `GET` | `/agent/status` | Estado del sistema: documentos indexados, chunks, modelos activos |
+| `GET` | `/agent/status` | Estado del sistema: documentos indexados, chunks y modelos activos |
 | `GET` | `/knowledge/documents` | Lista los documentos de la base de conocimiento |
-| `POST` | `/knowledge/upload` | Sube un documento nuevo (multipart/form-data) |
+| `POST` | `/knowledge/upload` | Sube un documento nuevo (`multipart/form-data`, máx. 10 MB) |
 | `GET` | `/knowledge/download/:fileName` | Descarga un documento |
 | `DELETE` | `/knowledge/:fileName` | Elimina un documento y reindexa |
 
@@ -189,29 +229,25 @@ npm run dev --prefix frontend-chat
 | Landing page (tema oscuro) | Dashboard — conversación con citación de fuente |
 | ![Base de conocimiento](docs/screenshots/knowledge-base.png) | ![Estado del sistema](docs/screenshots/system-status.png) |
 | Gestión de documentos | Panel de estado del sistema |
-| ![OCI Compute](docs/screenshots/oci-compute.png) | ![Autonomous Database](docs/screenshots/oci-autonomous-db.png) |
-| Consola OCI — Compute Instance | Consola OCI — Autonomous Database |
-| ![Object Storage](docs/screenshots/oci-object-storage.png) | ![Docker Compose](docs/screenshots/docker-ps.png) |
-| Consola OCI — Object Storage | `docker compose ps` en producción |
 
 ## Roadmap
 
-Evoluciones planeadas, fuera del alcance de esta entrega:
+Evoluciones planeadas para iteraciones posteriores:
 
+- Procesamiento en sub-lotes para escalar `embedBatch` a cientos de documentos
+- Autenticación, autorización y protección de rutas de gestión documental (JWT / roles)
 - Re-ranking de resultados recuperados antes de generar la respuesta
-- Ingesta automática de documentos (watch de carpetas / eventos de Object Storage)
-- Control de acceso por roles
-- Dashboard administrativo con métricas históricas
-- Índice vectorial (HNSW) cuando el volumen de documentos lo justifique
+- Filtro estricto de archivos en `LocalStorageService.list()` y propagación de errores en transacciones fallidas
+- Pipeline de CI con build, lint y typecheck automatizados
 
 ## Seguridad
 
-- Autenticación a Object Storage vía Instance Principal — sin API keys en código ni en variables de entorno
-- Conexión a Oracle Autonomous Database vía wallet con mTLS
-- Validación de entrada con `class-validator` en todos los endpoints
-- HTTPS obligatorio (Let's Encrypt, renovación automática)
-- Headers de seguridad en Nginx (`X-Content-Type-Options`, `X-Frame-Options`, `Strict-Transport-Security`)
+- Consultas SQL 100% parametrizadas (`$1, $2`) con `pg` para prevenir SQL injection
+- Validación de nombres de archivo (`path.basename` + regex estricto) para prevenir *path traversal* al leer, descargar o borrar del disco local
+- Validación y saneamiento de entrada con `class-validator` (`ValidationPipe` con `whitelist: true` y `transform: true`)
+- Límite de tamaño de subida (`10 MB` en el controlador / `50M` en Nginx) y whitelist de extensiones soportadas
+- Base de datos y motor de embeddings aislados en red privada Docker sin exposición directa a Internet
 
 ## Autor
 
-**Brayan López** — Proyecto desarrollado como parte del challenge de ONE AI TECH BUILDER, aplicando NestJS, Next.js, Oracle Database 26ai y Google Gemini en un despliegue real de producción.
+**Brayan López** — Proyecto full-stack con arquitectura RAG construido con NestJS, Next.js, PostgreSQL (`pgvector`), Ollama, Google Gemini y Docker.
